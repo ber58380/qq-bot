@@ -1,0 +1,14 @@
+[project]
+name = "qq-bot"
+version = "0.1.0"
+description = "A QQ bot project with LangGraph agent"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "langchain-core>=1.9.0",
+    "langchain-ollama>=1.2.0",
+    "langgraph>=1.2.25",
+    "nonebot-adapter-qq>=1.7.4",
+    "nonebot2[httpx,websockets]>=2.5.0",
+    "python-dotenv>=1.2.4",
+]

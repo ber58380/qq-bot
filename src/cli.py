@@ -1,0 +1,37 @@
+import asyncio
+from dotenv import load_dotenv
+from agent.service import AgentService
+
+
+async def main() -> None:
+    load_dotenv()
+    service = AgentService(debug=True)
+    thread_id = "cli_default"
+    print("Agent本地调试终端已启动！")
+    print("指令：输入 /session <名称> 切换会话，输入 exit 退出。\n")
+
+    while True:
+        try:
+            user_input = input(f"[{thread_id}] 你：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n已退出。")
+            break
+
+        if not user_input:
+            continue
+        if user_input.lower() == "exit":
+            print("再见！")
+            break
+        if user_input.startswith("/session"):
+            new_id = user_input.removeprefix("/session ").strip()
+            if new_id:
+                thread_id = new_id
+                print(f"已切换到会话：{thread_id}\n")
+            continue
+
+        reply = await service.chat(thread_id=thread_id, user_input=user_input)
+        print(f"Agent：{reply}\n")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
