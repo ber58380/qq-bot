@@ -6,6 +6,7 @@ from agent.service import AgentService
 async def main() -> None:
     load_dotenv()
     service = AgentService(debug=True)
+    await service.start()
     thread_id = "cli_default"
     print("Agent本地调试终端已启动！")
     print("指令：输入 /session <名称> 切换会话，输入 exit 退出。\n")
@@ -30,7 +31,10 @@ async def main() -> None:
             continue
 
         reply = await service.chat(thread_id=thread_id, user_input=user_input)
-        print(f"Agent：{reply}\n")
+        print(f"Agent：{reply.text}")
+        if reply.image_paths:
+            print("生成图片：", [str(path) for path in reply.image_paths])
+        print()
 
 
 if __name__ == "__main__":

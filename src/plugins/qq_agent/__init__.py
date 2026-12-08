@@ -1,11 +1,19 @@
 import asyncio
 from collections import defaultdict
-from nonebot import logger, on_command, on_message
-from nonebot.adapters.qq import MessageEvent
+from nonebot import logger, on_command, on_message, get_driver
+from nonebot.adapters.qq import MessageEvent, Message, MessageSegment
 from agent.service import AgentService
 
+driver = get_driver()
 agent_service = AgentService(debug=True)
 session_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+@driver.on_startup
+async def _init_agent() -> None:
+    """初始化Agent服务"""
+    await agent_service.start()
+    logger.info("AgentService初始化完成")
 
 
 def get_thread_id(event: MessageEvent) -> str:
@@ -36,4 +44,7 @@ async def handle_chat(event: MessageEvent) -> None:
     logger.info(f"[{thread_id}] 收到用户消息：{text}")
     async with session_locks[thread_id]:
         reply = await agent_service.chat(thread_id=thread_id, user_input=text)
-    await chat_matcher.finish(reply)
+    msg = Message(reply.text)
+    for img_path in reply.image_paths:
+        msg += MessageSegment.file_image(img_path)
+    await chat_matcher.finish(msg)
