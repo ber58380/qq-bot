@@ -74,7 +74,7 @@ class AgentService:
 
         config: RunnableConfig = {
             "configurable": {"thread_id": thread_id},
-            "recursion_limit": 10,  # 防止模型陷入工具调用死循环
+            "recursion_limit": 20,  # 防止模型陷入工具调用死循环
         }
         inputs = {"messages": [HumanMessage(content=user_input)]}
 

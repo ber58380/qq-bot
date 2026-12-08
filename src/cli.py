@@ -1,10 +1,12 @@
 import asyncio
 from dotenv import load_dotenv
-from agent.service import AgentService
+load_dotenv()
+
+from agent.service import AgentService # noqa: E402
 
 
 async def main() -> None:
-    load_dotenv()
+    
     service = AgentService(debug=True)
     await service.start()
     thread_id = "cli_default"
