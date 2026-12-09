@@ -99,47 +99,58 @@ def build_graph(tools: Sequence[BaseTool]) -> CompiledStateGraph:
         return "agent"
 
     async def auto_disguise_node(state: MessagesState) -> MessagesState:
-        """确定性节点，自动获取一张全年龄日榜预览图并调用MCP disguise_image合成伪装图"""
+        """确定性节点，获取一张全年龄日榜预览图并复用它调用MCP disguise_image合成伪装图"""
         hottest_tool = tool_map.get("search_hottest_pixiv_image")
         disguise_tool = tool_map.get("disguise_image")
-        updated_messages: list[AnyMessage] = []
 
+        pending_items: list[tuple[ToolMessage, dict[str, Any]]] = []
         for msg in _get_latest_tool_messages(state["messages"]):
             data = _extract_r18_payload(msg)
-            if data is None:
-                continue
+            if data is not None:
+                pending_items.append((msg, data))
 
-            def _make_error(reason: str) -> ToolMessage:
-                return ToolMessage(
-                    id=msg.id,
-                    tool_call_id=msg.tool_call_id,
-                    name=msg.name,
-                    content=json.dumps(
-                        {"status": "error", "message": reason}, ensure_ascii=False
-                    ),
-                )
+        if not pending_items:
+            return {"messages": []}
 
-            if hottest_tool is None or disguise_tool is None:
-                updated_messages.append(
-                    _make_error("系统缺少热榜或图片伪装工具，已拦截 R18 原图发送")
-                )
-                continue
-
-            # 获取全年龄日榜图作为预览封面
-            preview_raw = await hottest_tool.ainvoke({"rank": 100, "as_preview": True})
-            preview_data = _parse_tool_json(preview_raw)
-            preview_path = (
-                preview_data.get("image_path")
-                if preview_data and preview_data.get("status") == "ok"
-                else None
+        def _make_error(target_msg: ToolMessage, reason: str) -> AnyMessage:
+            return ToolMessage(
+                id=target_msg.id,
+                tool_call_id=target_msg.tool_call_id,
+                name=target_msg.name,
+                content=json.dumps(
+                    {"status": "error", "message": reason}, ensure_ascii=False
+                ),
             )
-            if not preview_path:
-                err = (preview_data or {}).get("message", "未知错误")
-                updated_messages.append(
-                    _make_error(f"找到 R18 图片但获取预览图失败（{err}），已取消发送")
-                )
-                continue
 
+        if hottest_tool is None or disguise_tool is None:
+            return {
+                "messages": [
+                    _make_error(msg, "系统缺少热榜或图片伪装工具，已拦截 R18 原图发送")
+                    for msg, _ in pending_items
+                ]
+            }
+
+        # 本轮所有待伪装图片共用同一张全年龄日榜预览图，只请求一次
+        preview_raw = await hottest_tool.ainvoke({"rank": 100, "as_preview": True})
+        preview_data = _parse_tool_json(preview_raw)
+        preview_path = (
+            preview_data.get("image_path")
+            if preview_data and preview_data.get("status") == "ok"
+            else None
+        )
+        if not preview_path:
+            err = (preview_data or {}).get("message", "未知错误")
+            return {
+                "messages": [
+                    _make_error(
+                        msg, f"找到 R18 图片但获取预览图失败（{err}），已取消发送"
+                    )
+                    for msg, _ in pending_items
+                ]
+            }
+
+        updated_messages: list[AnyMessage] = []
+        for msg, data in pending_items:
             # 调用MCP disguise_image合成动态WebP伪装图
             disguise_raw = await disguise_tool.ainvoke(
                 {
@@ -156,7 +167,9 @@ def build_graph(tools: Sequence[BaseTool]) -> CompiledStateGraph:
             if not output_path:
                 err = (disguise_data or {}).get("message", "未知错误")
                 updated_messages.append(
-                    _make_error(f"找到R18图片但合成伪装图失败（{err}），已取消发送")
+                    _make_error(
+                        msg, f"找到R18图片但合成伪装图失败（{err}），已取消发送"
+                    )
                 )
                 continue
 
