@@ -3,11 +3,13 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
 from pathlib import Path
+import math
 import os
 import httpx
 import json
 import random
 import re
+import time
 from typing import Any
 
 OUTPUT_DIR = Path(
@@ -18,6 +20,11 @@ PIXIV_PROXY = os.getenv("PIXIV_PROXY") or None
 PIXIV_SEARCH_API = os.getenv("PIXIV_SEARCH_API", "https://api.lolicon.app/setu/v2")
 PIXIV_RANKING_API = "https://www.pixiv.net/ranking.php"
 PIXIV_IMG_PROXY_HOST = os.getenv("PIXIV_IMG_PROXY_HOST") or None
+
+BLOCKED_TAGS = {"r18", "r-18", "r18g", "r-18g", "涩图", "色图", "瑟图", "nsfw"}
+RECENT_DAYS = 365
+CANDIDATE_NUM = 20
+TOP_K = 5
 
 
 # ==================== Pixiv公共辅助函数 ====================
@@ -65,6 +72,40 @@ def _error_result(message: str) -> str:
     return json.dumps({"status": "error", "message": message}, ensure_ascii=False)
 
 
+def _is_r18_tag(tag: str) -> bool:
+    """判断标签是否为 R18 / 分级类标签"""
+    lowered = tag.strip().lower()
+    return lowered in BLOCKED_TAGS or bool(re.fullmatch(r"r[-_\s]?18g?", lowered))
+
+
+def _filter_r18_tags(raw_tags: list[Any], limit: int | None = None) -> list[str]:
+    """过滤掉空白与 R18 类标签"""
+    cleaned = [
+        t
+        for raw in raw_tags
+        if (t := str(raw).strip()) and not _is_r18_tag(t)
+    ]
+    return cleaned[:limit] if limit is not None else cleaned
+
+
+def _score_pixiv_item(item: dict[str, Any]) -> float:
+    """结合 Pixiv 社区收藏门槛标签与上传时间新鲜度计算综合得分"""
+    users_count = 0
+    for tag in item.get("tags") or []:
+        if match := re.search(r"(\d+)users入り", str(tag)):
+            users_count = max(users_count, int(match.group(1)))
+    popularity_score = math.log10(users_count + 10)
+
+    upload_ms = item.get("uploadDate") or 0
+    if upload_ms > 0:
+        age_days = max(0.0, (time.time() * 1000 - upload_ms) / 86_400_000)
+    else:
+        age_days = 999.0
+    freshness_score = 1.0 / (1.0 + age_days / 180.0)
+
+    return popularity_score * 0.65 + freshness_score * 2.5
+
+
 # ==================== Pixiv搜图工具函数 ====================
 
 
@@ -76,46 +117,66 @@ class PixivImageTagSearch(BaseModel):
     r18: bool = Field(
         description="是否查找R18分级图片，默认为 False（全年龄）", default=False
     )
+    exclude_ai: bool = Field(
+        description="是否拒绝包含 AI 生成的图片，默认为 True（排除 AI 图）；仅当用户明确表示可以接受或想要 AI 图时设为 False",
+        default=False,
+    )
 
 
 @tool(args_schema=PixivImageTagSearch)
 async def search_pixiv_image_by_tag(
-    tags: list[str] | None = None, r18: bool = False
+    tags: list[str] | None = None, r18: bool = False, exclude_ai: bool = True
 ) -> str:
     """依据给定的标签在Pixiv查找符合要求的图片，下载到本地并返回本地文件路径与作品信息。"""
     # R18应使用专门的bool变量,不要混入tag中
-    BLOCKED_TAGS = {"r18", "r-18", "涩图", "色图", "瑟图", "nsfw"}
-    tag_list = [
-        t.strip()
-        for t in (tags or [])
-        if t.strip() and t.strip().lower() not in BLOCKED_TAGS
-    ]
-    payload: dict[str, object] = {
+    tag_list = _filter_r18_tags(tags or [])
+    base_payload: dict[str, object] = {
         "r18": 1 if r18 else 0,
-        "num": 1,
+        "num": CANDIDATE_NUM,
+        "excludeAI": exclude_ai,
         "size": ["regular", "original"],
     }
     if tag_list:
-        payload["tag"] = tag_list
+        base_payload["tag"] = tag_list
+
+    # 优先拉取近一年内的新图；若无结果则降级放宽时间范围
+    recent_after_ms = int((time.time() - RECENT_DAYS * 86_400) * 1000)
+    recent_payload = {**base_payload, "dateAfter": recent_after_ms}
 
     try:
         async with _create_http_client() as client:
-            # 查询图片元数据
-            response = await client.post(PIXIV_SEARCH_API, json=payload)
-            response.raise_for_status()
-            result = response.json()
-            if result.get("error"):
-                return _error_result(f"接口返回错误：{result['error']}")
-            items = result.get("data") or []
+            # 优先查询近期图片元数据
+            items: list[dict[str, Any]] = []
+            for query_payload in (recent_payload, base_payload):
+                response = await client.post(PIXIV_SEARCH_API, json=query_payload)
+                response.raise_for_status()
+                result = response.json()
+                if result.get("error"):
+                    return _error_result(f"接口返回错误：{result['error']}")
+                items = result.get("data") or []
+                if items:
+                    break
+
             if not items:
                 return _error_result(
                     f"未找到匹配标签 {tag_list} 的图片，请尝试减少或更换更通用的标签重试。"
                 )
-            item = items[0]
-            urls: dict[str, str] = item.get("urls") or {}
-            img_url = urls.get("regular") or urls.get("original")
-            if not img_url:
+
+            # 过滤出带有效图片链接的候选图，按热度 + 时间新鲜度降序重排，从 Top-5 随机抽 1 张
+            valid_items = [
+                it
+                for it in items
+                if (it.get("urls") or {}).get("regular")
+                or (it.get("urls") or {}).get("original")
+            ]
+            if not valid_items:
                 return _error_result("找到了作品但未返回可用图片链接")
+
+            ranked_items = sorted(valid_items, key=_score_pixiv_item, reverse=True)
+            item = random.choice(ranked_items[:TOP_K])
+
+            urls: dict[str, str] = item.get("urls") or {}
+            img_url = urls.get("regular") or urls.get("original") or ""
 
             # 下载图片到本地
             pid = item.get("pid", "unknown")
@@ -130,13 +191,14 @@ async def search_pixiv_image_by_tag(
     # 约定:image_path字段为graph内传递的信息,output_path则是由service直接收集发送的图片路径
     # 对于R18的图片不直接输出,需要伪装后输出
     is_r18 = bool(item.get("r18", True))
+    cleaned_tags = _filter_r18_tags(item.get("tags") or [], limit=8)
     return _ok_result(
         save_path,
         direct_send=not is_r18,
         pid=pid,
         title=item.get("title"),
         author=item.get("author"),
-        tags=item.get("tags", [])[:8],
+        tags=cleaned_tags,
         r18=is_r18,
     )
 
