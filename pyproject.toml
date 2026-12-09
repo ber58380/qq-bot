@@ -8,6 +8,7 @@ dependencies = [
     "langchain-core>=1.9.0",
     "langchain-mcp-adapters>=0.3.2",
     "langchain-ollama>=1.2.0",
+    "langchain-openai>=1.8.8",
     "langgraph>=1.2.25",
     "mcp>=1.30.0",
     "nonebot-adapter-qq>=1.7.4",
