@@ -6,6 +6,9 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from .llm import get_llm
 from collections.abc import Sequence
 import json
+import os
+from pathlib import Path
+import random
 
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -58,6 +61,31 @@ def _get_latest_tool_messages(messages: Sequence[Any]) -> list[ToolMessage]:
             break
     latest.reverse()
     return latest
+
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _get_image_dir() -> Path:
+    """获取本地图片存储目录"""
+    return Path(
+        os.getenv("IMAGE_OUTPUT_DIR") or Path(__file__).resolve().parents[2] / "images"
+    )
+
+
+def _find_cached_rank_image() -> Path | None:
+    """检查本地是否已有可用的 pixiv_rank 预览图"""
+    image_dir = _get_image_dir()
+    if not image_dir.is_dir():
+        return None
+    candidates = [
+        p
+        for p in image_dir.iterdir()
+        if p.is_file()
+        and p.name.startswith("pixiv_rank")
+        and p.suffix.lower() in IMAGE_EXTENSIONS
+    ]
+    return random.choice(candidates) if candidates else None
 
 
 def _extract_r18_payload(msg: ToolMessage) -> dict[str, Any] | None:
@@ -120,32 +148,43 @@ def build_graph(tools: Sequence[BaseTool]) -> CompiledStateGraph:
                 ),
             )
 
-        if hottest_tool is None or disguise_tool is None:
+        if disguise_tool is None:
             return {
                 "messages": [
-                    _make_error(msg, "系统缺少热榜或图片伪装工具，已拦截 R18 原图发送")
+                    _make_error(msg, "系统缺少图片伪装工具，已拦截 R18 原图发送")
                     for msg, _ in pending_items
                 ]
             }
 
-        # 本轮所有待伪装图片共用同一张全年龄日榜预览图，只请求一次
-        preview_raw = await hottest_tool.ainvoke({"rank": 100, "as_preview": True})
-        preview_data = _parse_tool_json(preview_raw)
-        preview_path = (
-            preview_data.get("image_path")
-            if preview_data and preview_data.get("status") == "ok"
-            else None
-        )
-        if not preview_path:
-            err = (preview_data or {}).get("message", "未知错误")
-            return {
-                "messages": [
-                    _make_error(
-                        msg, f"找到 R18 图片但获取预览图失败（{err}），已取消发送"
-                    )
-                    for msg, _ in pending_items
-                ]
-            }
+        # 优先复用本地已有的 pixiv_rank 缓存图；若本地没有再调用热榜工具下载一张
+        cached_preview = _find_cached_rank_image()
+        if cached_preview is not None:
+            preview_path: str | None = str(cached_preview.resolve())
+        else:
+            if hottest_tool is None:
+                return {
+                    "messages": [
+                        _make_error(msg, "系统缺少热榜工具且本地无可用预览图，已拦截 R18 原图发送")
+                        for msg, _ in pending_items
+                    ]
+                }
+            preview_raw = await hottest_tool.ainvoke({"rank": 100, "as_preview": True})
+            preview_data = _parse_tool_json(preview_raw)
+            preview_path = (
+                preview_data.get("image_path")
+                if preview_data and preview_data.get("status") == "ok"
+                else None
+            )
+            if not preview_path:
+                err = (preview_data or {}).get("message", "未知错误")
+                return {
+                    "messages": [
+                        _make_error(
+                            msg, f"找到 R18 图片但获取预览图失败（{err}），已取消发送"
+                        )
+                        for msg, _ in pending_items
+                    ]
+                }
 
         updated_messages: list[AnyMessage] = []
         for msg, data in pending_items:

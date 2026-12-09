@@ -11,7 +11,7 @@ async def main() -> None:
     await service.start()
     thread_id = "cli_default"
     print("Agent本地调试终端已启动！")
-    print("指令：输入 /session <名称> 切换会话，输入 exit 退出。\n")
+    print("指令：输入 /session <名称> 切换会话，输入 /clear 清空图片缓存，输入 exit 退出。\n")
 
     while True:
         try:
@@ -25,6 +25,10 @@ async def main() -> None:
         if user_input.lower() == "exit":
             print("再见！")
             break
+        if user_input.lower() == "/clear":
+            removed = service.clear_cache()
+            print(f"已清空本地图片缓存，共清理 {removed} 个文件。\n")
+            continue
         if user_input.startswith("/session"):
             new_id = user_input.removeprefix("/session ").strip()
             if new_id:

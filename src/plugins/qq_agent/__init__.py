@@ -32,6 +32,18 @@ async def handle_reset(event: MessageEvent) -> None:
     await reset_cmd.finish("已清空本次对话记忆，我们可以重新开始聊啦~")
 
 
+clear_cmd = on_command("clear", priority=5, block=True)
+
+
+@clear_cmd.handle()
+async def handle_clear() -> None:
+    removed = agent_service.clear_cache()
+    logger.info(f"执行 clear 命令，清理本地缓存数量：{removed}")
+    if removed == 0:
+        await clear_cmd.finish("本地缓存目录已经是空的，无需清理~")
+    await clear_cmd.finish(f"已清空本地图片缓存，共清理 {removed} 个文件~")
+
+
 chat_matcher = on_message(priority=10, block=True)
 
 

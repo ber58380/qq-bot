@@ -9,6 +9,8 @@ from pathlib import Path
 from .mcp import load_mcp_tools
 from .tools import LOCAL_TOOLS
 import json
+import os
+import shutil
 
 from typing import TYPE_CHECKING
 
@@ -117,3 +119,21 @@ class AgentService:
             self._graph.checkpointer, BaseCheckpointSaver
         ):
             await self._graph.checkpointer.adelete_thread(thread_id)
+
+    def clear_cache(self) -> int:
+        """清空本地图片缓存目录（保留目录本身），返回清理的文件/目录数量"""
+        cache_dir = Path(
+            os.getenv("IMAGE_OUTPUT_DIR")
+            or Path(__file__).resolve().parents[2] / "images"
+        )
+        if not cache_dir.is_dir():
+            return 0
+
+        removed = 0
+        for entry in cache_dir.iterdir():
+            if entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        return removed
