@@ -19,6 +19,8 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 PIXIV_PROXY = os.getenv("PIXIV_PROXY") or None
 PIXIV_SEARCH_API = os.getenv("PIXIV_SEARCH_API", "https://api.lolicon.app/setu/v2")
 PIXIV_RANKING_API = "https://www.pixiv.net/ranking.php"
+PIXIV_ILLUST_API = "https://www.pixiv.net/ajax/illust"
+PIXIV_RE_BASE = "https://pixiv.re"
 PIXIV_IMG_PROXY_HOST = os.getenv("PIXIV_IMG_PROXY_HOST") or None
 
 BLOCKED_TAGS = {"r18", "r-18", "r18g", "r-18g", "涩图", "色图", "瑟图", "nsfw"}
@@ -46,6 +48,10 @@ async def _download_pixiv_image(
         url = url.replace("i.pximg.net", PIXIV_IMG_PROXY_HOST, 1)
     response = await client.get(url, headers={"Referer": "https://www.pixiv.net/"})
     response.raise_for_status()
+    if not Path(filename).suffix:
+        ctype = response.headers.get("content-type", "").lower()
+        ext = "png" if "png" in ctype else "gif" if "gif" in ctype else "jpg"
+        filename = f"{filename}.{ext}"
     save_path = OUTPUT_DIR / filename
     save_path.write_bytes(response.content)
     return save_path.resolve()
@@ -119,7 +125,7 @@ class PixivImageTagSearch(BaseModel):
     )
     exclude_ai: bool = Field(
         description="是否拒绝包含 AI 生成的图片，默认为 True（排除 AI 图）；仅当用户明确表示可以接受或想要 AI 图时设为 False",
-        default=False,
+        default=True,
     )
 
 
@@ -266,4 +272,75 @@ async def search_hottest_pixiv_image(rank: int = 100, as_preview: bool = False) 
         author=item.get("user_name"),
         rank=item.get("rank"),
         r18=False,
+    )
+
+class PixivImagePidSearch(BaseModel):
+    pid: int = Field(
+        description="Pixiv 作品的纯数字 ID（PID），例如 112886338",
+        gt=0,
+    )
+    page: int = Field(
+        description="多图作品的页码（从 0 开始，默认 0 表示第一张图）",
+        default=0,
+        ge=0,
+    )
+
+
+@tool(args_schema=PixivImagePidSearch)
+async def search_pixiv_image_by_pid(pid: int, page: int = 0) -> str:
+    """根据指定的 Pixiv 作品 PID 查找并下载对应图片，返回本地文件路径与作品信息。"""
+    try:
+        async with _create_http_client() as client:
+            # 免登录查询作品公开元数据（页数、R18 分级、标题、作者、标签）
+            meta_resp = await client.get(
+                f"{PIXIV_ILLUST_API}/{pid}",
+                headers={"Referer": f"https://www.pixiv.net/artworks/{pid}"},
+            )
+            if meta_resp.status_code == 404:
+                return _error_result(
+                    f"未找到 PID 为 {pid} 的作品，可能已删除或 ID 有误。"
+                )
+            meta_resp.raise_for_status()
+            meta_payload = meta_resp.json()
+            if meta_payload.get("error"):
+                return _error_result(
+                    f"查询 PID {pid} 失败：{meta_payload.get('message') or '未知错误'}"
+                )
+
+            body: dict[str, Any] = meta_payload.get("body") or {}
+            page_count = int(body.get("pageCount") or 1)
+            if page >= page_count:
+                return _error_result(
+                    f"作品 {pid} 共有 {page_count} 页（有效页码 0~{page_count - 1}），页码 {page} 超出范围。"
+                )
+
+            raw_tags = [
+                t.get("tag", "")
+                for t in ((body.get("tags") or {}).get("tags") or [])
+                if isinstance(t, dict)
+            ]
+            is_r18 = int(body.get("xRestrict") or 0) > 0 or any(
+                _is_r18_tag(t) for t in raw_tags
+            )
+
+            # 通过 pixiv.re 免登录拉取原图（单图 /{pid}.jpg，多图 /{pid}-{page+1}.jpg）
+            img_url = (
+                f"{PIXIV_RE_BASE}/{pid}.jpg"
+                if page_count == 1
+                else f"{PIXIV_RE_BASE}/{pid}-{page + 1}.jpg"
+            )
+            save_path = await _download_pixiv_image(
+                client, img_url, f"pixiv_{pid}_p{page}"
+            )
+    except httpx.HTTPError as e:
+        return _error_result(f"查询或下载 PID {pid} 图片失败：{e}")
+
+    return _ok_result(
+        save_path,
+        direct_send=not is_r18,
+        pid=pid,
+        title=body.get("illustTitle"),
+        author=body.get("userName"),
+        tags=_filter_r18_tags(raw_tags, limit=8),
+        r18=is_r18,
     )

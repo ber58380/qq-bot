@@ -62,8 +62,6 @@ def _get_latest_tool_messages(messages: Sequence[Any]) -> list[ToolMessage]:
 
 def _extract_r18_payload(msg: ToolMessage) -> dict[str, Any] | None:
     """判断该ToolMessage是否为需要自动伪装的R18搜图结果"""
-    if msg.name != "search_pixiv_image_by_tag":
-        return None
     data = _parse_tool_json(msg.content)
     if (
         data is not None
