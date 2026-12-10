@@ -1,0 +1,32 @@
+repos:
+  # 基础仓库卫生检查
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml              # 校验 YAML 语法
+      - id: check-toml              # 校验 pyproject.toml 语法
+      - id: check-added-large-files # 拦截 >500KB 大文件
+        args: ["--maxkb=500"]
+      - id: end-of-file-fixer       # 自动补齐文件末尾换行
+      - id: trailing-whitespace     # 自动清理行尾多余空格
+      - id: detect-private-key      # 兜底拦截 SSH / PEM 私钥文件
+
+  # Gitleaks 密钥扫描
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # 用本地 uv 锁定的 ruff 进行检查
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (lint + SAST)
+        entry: uv run ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types: [python]
