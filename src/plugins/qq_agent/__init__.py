@@ -1,7 +1,9 @@
 import asyncio
 from collections import defaultdict
-from nonebot import logger, on_command, on_message, get_driver
-from nonebot.adapters.qq import MessageEvent, Message, MessageSegment
+
+from nonebot import get_driver, logger, on_command, on_message
+from nonebot.adapters.qq import Message, MessageEvent, MessageSegment
+
 from agent.service import AgentService
 
 driver = get_driver()

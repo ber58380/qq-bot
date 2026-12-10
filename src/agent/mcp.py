@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from langchain_mcp_adapters.client import MultiServerMCPClient
-
 from typing import TYPE_CHECKING
+
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
 if TYPE_CHECKING:
     from langchain_core.tools import BaseTool

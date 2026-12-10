@@ -7,9 +7,10 @@ wheels/
 *.egg-info
 
 # Virtual environments
-.venv
+.venv/
 
 .env
+.ruff_cache/
 
 # Agent generated files
 images/

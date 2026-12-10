@@ -1,17 +1,21 @@
 import asyncio
+
 from dotenv import load_dotenv
+
 load_dotenv()
 
-from agent.service import AgentService # noqa: E402
+from agent.service import AgentService  # noqa: E402
 
 
 async def main() -> None:
-    
+
     service = AgentService(debug=True)
     await service.start()
     thread_id = "cli_default"
     print("Agent本地调试终端已启动！")
-    print("指令：输入 /session <名称> 切换会话，输入 /clear 清空图片缓存，输入 exit 退出。\n")
+    print(
+        "指令：输入 /session <名称> 切换会话，输入 /clear 清空图片缓存，输入 exit 退出。\n"
+    )
 
     while True:
         try:

@@ -1,5 +1,5 @@
-from dotenv import load_dotenv
 import nonebot
+from dotenv import load_dotenv
 from nonebot.adapters.qq import Adapter as QQAdapter
 
 load_dotenv()
