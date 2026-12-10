@@ -10,7 +10,10 @@ wheels/
 .venv/
 
 .env
+
+# DevSecOps files
 .ruff_cache/
+.pytest_cache/
 
 # Agent generated files
 images/
