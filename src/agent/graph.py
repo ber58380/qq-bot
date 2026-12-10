@@ -1,20 +1,22 @@
 from __future__ import annotations
-from langchain_core.messages import SystemMessage, ToolMessage, AnyMessage
-from langgraph.checkpoint.memory import MemorySaver
-from langgraph.graph import MessagesState, START, StateGraph
-from langgraph.prebuilt import ToolNode, tools_condition
-from .llm import get_llm
-from collections.abc import Sequence
+
 import json
 import os
-from pathlib import Path
 import random
-
+from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from langchain_core.messages import AnyMessage, SystemMessage, ToolMessage
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+from .llm import get_llm
+
 if TYPE_CHECKING:
-    from langgraph.graph.state import CompiledStateGraph
     from langchain_core.tools import BaseTool
+    from langgraph.graph.state import CompiledStateGraph
 
 
 SYSTEM_PROMPT = """你是一个运行在 QQ 中的智能助手，回答简洁自然。
@@ -85,7 +87,7 @@ def _find_cached_rank_image() -> Path | None:
         and p.name.startswith("pixiv_rank")
         and p.suffix.lower() in IMAGE_EXTENSIONS
     ]
-    return random.choice(candidates) if candidates else None
+    return random.choice(candidates) if candidates else None  # noqa: S311
 
 
 def _extract_r18_payload(msg: ToolMessage) -> dict[str, Any] | None:
@@ -164,7 +166,10 @@ def build_graph(tools: Sequence[BaseTool]) -> CompiledStateGraph:
             if hottest_tool is None:
                 return {
                     "messages": [
-                        _make_error(msg, "系统缺少热榜工具且本地无可用预览图，已拦截 R18 原图发送")
+                        _make_error(
+                            msg,
+                            "系统缺少热榜工具且本地无可用预览图，已拦截 R18 原图发送",
+                        )
                         for msg, _ in pending_items
                     ]
                 }

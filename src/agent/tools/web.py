@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
-from langchain_core.tools import tool
-from pathlib import Path
+import json
 import math
 import os
-import httpx
-import json
 import random
 import re
 import time
+from pathlib import Path
 from typing import Any
+
+import httpx
+from langchain_core.tools import tool
+from pydantic import BaseModel, Field
 
 OUTPUT_DIR = Path(
     os.getenv("IMAGE_OUTPUT_DIR") or Path(__file__).resolve().parents[3] / "images"
@@ -86,11 +87,7 @@ def _is_r18_tag(tag: str) -> bool:
 
 def _filter_r18_tags(raw_tags: list[Any], limit: int | None = None) -> list[str]:
     """过滤掉空白与 R18 类标签"""
-    cleaned = [
-        t
-        for raw in raw_tags
-        if (t := str(raw).strip()) and not _is_r18_tag(t)
-    ]
+    cleaned = [t for raw in raw_tags if (t := str(raw).strip()) and not _is_r18_tag(t)]
     return cleaned[:limit] if limit is not None else cleaned
 
 
@@ -179,7 +176,7 @@ async def search_pixiv_image_by_tag(
                 return _error_result("找到了作品但未返回可用图片链接")
 
             ranked_items = sorted(valid_items, key=_score_pixiv_item, reverse=True)
-            item = random.choice(ranked_items[:TOP_K])
+            item = random.choice(ranked_items[:TOP_K])  # noqa: S311
 
             urls: dict[str, str] = item.get("urls") or {}
             img_url = urls.get("regular") or urls.get("original") or ""
@@ -226,7 +223,7 @@ class PixivImageSearchHottest(BaseModel):
 async def search_hottest_pixiv_image(rank: int = 100, as_preview: bool = False) -> str:
     """从 Pixiv 当日全年龄插画热榜前 rank 名中随机抽取一张图片下载到本地。"""
     # 只查目标所在页
-    target_idx = random.randint(0, rank - 1)
+    target_idx = random.randint(0, rank - 1)  # noqa: S311
     page = target_idx // 50 + 1
     offset_in_page = target_idx % 50
 
@@ -248,7 +245,7 @@ async def search_hottest_pixiv_image(rank: int = 100, as_preview: bool = False) 
             item = (
                 contents[offset_in_page]
                 if offset_in_page < len(contents)
-                else random.choice(contents)
+                else random.choice(contents)  # noqa: S311
             )
             raw_url = item.get("url", "")
             if not raw_url:
@@ -273,6 +270,7 @@ async def search_hottest_pixiv_image(rank: int = 100, as_preview: bool = False) 
         rank=item.get("rank"),
         r18=False,
     )
+
 
 class PixivImagePidSearch(BaseModel):
     pid: int = Field(

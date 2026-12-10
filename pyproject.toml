@@ -16,3 +16,44 @@ dependencies = [
     "pillow>=13.0.0",
     "python-dotenv>=1.2.4",
 ]
+
+[dependency-groups]
+dev = [
+    "pip-audit>=2.10.1",
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "test"]
+
+[tool.ruff.lint]
+# E/W: PEP8 风格 | F: 逻辑与未用导入 | I: import 排序 | B: 常见 Bug | S: 静态安全扫描(SAST/Bandit)
+select = ["E", "W", "F", "I", "B", "S"]
+# 忽略行长度告警（由 ruff format 统一管理，避免长中文 Prompt 频繁触发）
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试代码里正常使用 assert(S101) 以及假密钥字符串(S105/S106)，放行这三条
+"test/**" = ["S101", "S105", "S106"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+extraPaths = ["src"]
+include = ["src", "test"]
+typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["test"]
+asyncio_mode = "auto"
+
+[tool.uv]
+# 突破 nonebot-adapter-qq 1.7.4 的 <49.0.0 上限，修复 cryptography CVE (PYSEC-2026-3552/3553/3554)
+override-dependencies = ["cryptography>=50.0.0"]

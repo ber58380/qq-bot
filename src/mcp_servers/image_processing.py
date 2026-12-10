@@ -1,11 +1,11 @@
 import json
 import os
 from pathlib import Path
+from typing import Annotated
+
 from mcp.server.fastmcp import FastMCP
 from PIL import Image
-from typing import Annotated
 from pydantic import Field
-
 
 mcp = FastMCP("image-processing")
 OUTPUT_DIR = Path(
